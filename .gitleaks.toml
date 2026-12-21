@@ -1,0 +1,13 @@
+# Gitleaks configuration: default rule set plus project allowlist.
+# Run automatically by .githooks/pre-commit on every commit.
+
+title = "Project secret scanning"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Template files that hold variable names only, never values"
+paths = [
+  '''(^|/)\.env\.example$''',
+]

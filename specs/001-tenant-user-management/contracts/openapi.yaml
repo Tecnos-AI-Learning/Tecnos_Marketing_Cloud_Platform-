@@ -1,0 +1,911 @@
+openapi: 3.1.0
+info:
+  title: Platform API — Identity
+  version: 1.0.0
+  description: |
+    Tenants, users, invitations, sessions and audit log (feature 001).
+
+    - The tenant is always taken from the session; no path contains a tenant ID. A record that
+      belongs to another tenant is answered exactly like a record that does not exist (404).
+    - Authenticated state-changing requests MUST send the `X-CSRF-Token` header with the value
+      returned by `GET /auth/session`, and an `Origin` matching the app origin.
+    - Errors use RFC 9457 problem details (`application/problem+json`) with a stable `code`.
+    - One-time tokens are sent in request bodies, never in query strings.
+servers:
+  - url: /api/v1
+
+tags:
+  - name: Auth
+  - name: Me
+  - name: Tenant
+  - name: Users
+  - name: Invitations
+  - name: Audit
+
+security:
+  - sessionCookie: []
+
+paths:
+  /auth/signups:
+    post:
+      tags: [Auth]
+      operationId: createSignup
+      summary: Start sign-up for a new company (sends a verification email)
+      description: Always 202 with the same body, whether or not the email is registered (FR-007).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SignupRequest' }
+      responses:
+        '202': { $ref: '#/components/responses/AcceptedGeneric' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/signups/resend:
+    post:
+      tags: [Auth]
+      operationId: resendSignupVerification
+      summary: Send a new verification link for an unverified sign-up
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailOnlyRequest' }
+      responses:
+        '202': { $ref: '#/components/responses/AcceptedGeneric' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/signups/verify:
+    post:
+      tags: [Auth]
+      operationId: verifySignup
+      summary: Verify email, create the tenant and its Owner, and sign in
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
+      responses:
+        '201':
+          description: Tenant created; session cookie set.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '410': { $ref: '#/components/responses/LinkInvalid' }
+        '409':
+          description: The email has since become a registered user; log in instead.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Signed in; session cookie set.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401':
+          description: >
+            `invalid-credentials` (same for unknown email and wrong password) or
+            `email-not-verified` (only after a correct password for an unverified sign-up).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '423':
+          description: '`account-locked`. Includes `retryAfterSeconds`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '204': { description: Session ended; cookie cleared. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/session:
+    get:
+      tags: [Auth]
+      operationId: getSession
+      summary: Current user, tenant, allowed actions and CSRF token
+      responses:
+        '200':
+          description: Current session.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /auth/password-resets:
+    post:
+      tags: [Auth]
+      operationId: requestPasswordReset
+      description: Always 202 with the same body (FR-026).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EmailOnlyRequest' }
+      responses:
+        '202': { $ref: '#/components/responses/AcceptedGeneric' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+
+  /auth/password-resets/complete:
+    post:
+      tags: [Auth]
+      operationId: completePasswordReset
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CompleteResetRequest' }
+      responses:
+        '204': { description: Password changed; all sessions ended; lock cleared. }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '410': { $ref: '#/components/responses/LinkInvalid' }
+
+  /auth/invitations/inspect:
+    post:
+      tags: [Auth]
+      operationId: inspectInvitation
+      summary: Show what an invitation link is for, before accepting
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TokenRequest' }
+      responses:
+        '200':
+          description: Invitation details.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InvitationPreview' }
+        '410': { $ref: '#/components/responses/LinkInvalid' }
+
+  /auth/invitations/accept:
+    post:
+      tags: [Auth]
+      operationId: acceptInvitation
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AcceptInvitationRequest' }
+      responses:
+        '201':
+          description: User created and signed in.
+          headers:
+            Set-Cookie: { $ref: '#/components/headers/SessionCookie' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Session' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '410': { $ref: '#/components/responses/LinkInvalid' }
+
+  /me:
+    get:
+      tags: [Me]
+      operationId: getMe
+      responses:
+        '200':
+          description: Own profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    patch:
+      tags: [Me]
+      operationId: updateMe
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateProfileRequest' }
+      responses:
+        '200':
+          description: Updated profile.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  /me/password:
+    post:
+      tags: [Me]
+      operationId: changePassword
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+      responses:
+        '204': { description: Password changed; other sessions ended. }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403':
+          description: '`current-password-incorrect`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /tenant:
+    get:
+      tags: [Tenant]
+      operationId: getTenant
+      responses:
+        '200':
+          description: Current tenant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tenant' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    patch:
+      tags: [Tenant]
+      operationId: updateTenant
+      x-permission: tenant.update
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateTenantRequest' }
+      responses:
+        '200':
+          description: Updated tenant.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Tenant' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /tenant/ownership-transfer:
+    post:
+      tags: [Tenant]
+      operationId: transferOwnership
+      x-permission: ownership.transfer
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TransferOwnershipRequest' }
+      responses:
+        '204': { description: Ownership transferred; former Owner is now Admin. }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`target-not-active-admin`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /users:
+    get:
+      tags: [Users]
+      operationId: listUsers
+      x-permission: user.list
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/UserStatus' }
+      responses:
+        '200':
+          description: Users in the tenant.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/User' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [Users]
+      operationId: getUser
+      x-permission: user.list
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users/{userId}/role:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    put:
+      tags: [Users]
+      operationId: changeUserRole
+      x-permission: user.change_role
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { $ref: '#/components/schemas/AssignableRole' }
+      responses:
+        '200':
+          description: Updated user.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users/{userId}/deactivate:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [Users]
+      operationId: deactivateUser
+      x-permission: user.deactivate
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: User deactivated; all their sessions ended.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /users/{userId}/reactivate:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [Users]
+      operationId: reactivateUser
+      x-permission: user.reactivate
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: User reactivated.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /invitations:
+    get:
+      tags: [Invitations]
+      operationId: listInvitations
+      x-permission: user.list
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/InvitationStatus' }
+      responses:
+        '200':
+          description: Invitations in the tenant.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/Invitation' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    post:
+      tags: [Invitations]
+      operationId: createInvitation
+      x-permission: invitation.create
+      description: >
+        If a pending invitation already exists for the email, it is resent and returned with 200.
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { $ref: '#/components/schemas/Email' }
+                role: { $ref: '#/components/schemas/AssignableRole' }
+      responses:
+        '201':
+          description: Invitation created and email queued.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invitation' }
+        '200':
+          description: Existing pending invitation resent.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invitation' }
+        '400': { $ref: '#/components/responses/ValidationProblem' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409':
+          description: >
+            `already-member` ("This person is already a member of your workspace.") or
+            `email-not-invitable` (registered elsewhere; generic message, no tenant named).
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /invitations/{invitationId}/resend:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      tags: [Invitations]
+      operationId: resendInvitation
+      x-permission: invitation.resend
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: New link sent; expiry restarted; old link invalid.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invitation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`invitation-not-pending`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /invitations/{invitationId}/revoke:
+    parameters:
+      - $ref: '#/components/parameters/InvitationId'
+    post:
+      tags: [Invitations]
+      operationId: revokeInvitation
+      x-permission: invitation.revoke
+      parameters:
+        - $ref: '#/components/parameters/CsrfToken'
+      responses:
+        '200':
+          description: Invitation revoked.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Invitation' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: '`invitation-not-pending`.'
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+
+  /audit-events:
+    get:
+      tags: [Audit]
+      operationId: listAuditEvents
+      x-permission: audit.view
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: action
+          in: query
+          schema: { $ref: '#/components/schemas/AuditAction' }
+        - name: actorUserId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: from
+          in: query
+          schema: { type: string, format: date-time }
+        - name: to
+          in: query
+          schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Audit events, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AuditEvent' }
+                  nextCursor: { type: [string, 'null'] }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: sid
+
+  headers:
+    SessionCookie:
+      description: '`sid=<opaque>; HttpOnly; Secure; SameSite=Lax; Path=/`'
+      schema: { type: string }
+
+  parameters:
+    CsrfToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+      description: Opaque cursor from a previous page's `nextCursor`.
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  responses:
+    AcceptedGeneric:
+      description: Request accepted. Identical whether or not the email is registered.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message: { type: string }
+    ValidationProblem:
+      description: '`validation-failed`, with per-field `errors` (e.g. `password-too-short`, `password-breached`).'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Unauthenticated:
+      description: '`unauthenticated` — no valid session (missing, expired or revoked).'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    Forbidden:
+      description: '`forbidden` — the action is not allowed for the caller''s role or target.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    NotFound:
+      description: '`not-found` — also returned for records of other tenants.'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    LinkInvalid:
+      description: '`link-invalid` — expired, used, revoked or unknown link (not distinguished).'
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    RateLimited:
+      description: '`rate-limited`.'
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
+  schemas:
+    Problem:
+      type: object
+      description: RFC 9457 problem details.
+      required: [type, title, status, code]
+      properties:
+        type: { type: string, format: uri-reference }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        instance: { type: string }
+        code: { type: string, description: Stable machine-readable error code. }
+        correlationId: { type: string }
+        retryAfterSeconds: { type: integer }
+        errors:
+          type: array
+          items:
+            type: object
+            required: [field, code]
+            properties:
+              field: { type: string }
+              code: { type: string }
+
+    Email:
+      type: string
+      format: email
+      maxLength: 254
+    Password:
+      type: string
+      minLength: 12
+      maxLength: 128
+      writeOnly: true
+    TimeZone:
+      type: string
+      description: IANA time zone name, e.g. Asia/Tokyo.
+      examples: [Asia/Tokyo]
+    Name:
+      type: string
+      minLength: 1
+      maxLength: 200
+    Token:
+      type: string
+      description: One-time token from an email link (base64url, 43 chars).
+      minLength: 43
+      maxLength: 43
+      writeOnly: true
+
+    Role:
+      type: string
+      enum: [owner, admin, marketer, analyst]
+    AssignableRole:
+      type: string
+      enum: [admin, marketer, analyst]
+    UserStatus:
+      type: string
+      enum: [active, deactivated]
+    InvitationStatus:
+      type: string
+      enum: [pending, accepted, revoked, expired]
+    Permission:
+      type: string
+      enum:
+        - user.list
+        - invitation.create
+        - invitation.create_admin
+        - invitation.resend
+        - invitation.revoke
+        - user.change_role
+        - user.change_role_admin
+        - user.deactivate
+        - user.deactivate_admin
+        - user.reactivate
+        - user.reactivate_admin
+        - tenant.update
+        - audit.view
+        - ownership.transfer
+        - profile.update
+    AuditAction:
+      type: string
+      enum:
+        - tenant.created
+        - user.email_verified
+        - auth.login
+        - auth.login_failed
+        - auth.logout
+        - auth.locked
+        - invitation.sent
+        - invitation.resent
+        - invitation.revoked
+        - invitation.accepted
+        - user.role_changed
+        - user.deactivated
+        - user.reactivated
+        - password.reset_requested
+        - password.reset_completed
+        - password.changed
+        - profile.updated
+        - tenant.updated
+        - ownership.transferred
+
+    SignupRequest:
+      type: object
+      required: [companyName, name, email, password, timeZone]
+      properties:
+        companyName: { $ref: '#/components/schemas/Name' }
+        name: { $ref: '#/components/schemas/Name' }
+        email: { $ref: '#/components/schemas/Email' }
+        password: { $ref: '#/components/schemas/Password' }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+    EmailOnlyRequest:
+      type: object
+      required: [email]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+    TokenRequest:
+      type: object
+      required: [token]
+      properties:
+        token: { $ref: '#/components/schemas/Token' }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { $ref: '#/components/schemas/Email' }
+        password: { type: string, maxLength: 128, writeOnly: true }
+    CompleteResetRequest:
+      type: object
+      required: [token, newPassword]
+      properties:
+        token: { $ref: '#/components/schemas/Token' }
+        newPassword: { $ref: '#/components/schemas/Password' }
+    AcceptInvitationRequest:
+      type: object
+      required: [token, name, password, timeZone]
+      properties:
+        token: { $ref: '#/components/schemas/Token' }
+        name: { $ref: '#/components/schemas/Name' }
+        password: { $ref: '#/components/schemas/Password' }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+    UpdateProfileRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string, maxLength: 128, writeOnly: true }
+        newPassword: { $ref: '#/components/schemas/Password' }
+    UpdateTenantRequest:
+      type: object
+      minProperties: 1
+      properties:
+        name: { $ref: '#/components/schemas/Name' }
+        defaultTimeZone: { $ref: '#/components/schemas/TimeZone' }
+    TransferOwnershipRequest:
+      type: object
+      required: [targetUserId, currentPassword]
+      properties:
+        targetUserId: { type: string, format: uuid }
+        currentPassword: { type: string, maxLength: 128, writeOnly: true }
+
+    Tenant:
+      type: object
+      required: [id, name, defaultTimeZone, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        defaultTimeZone: { $ref: '#/components/schemas/TimeZone' }
+        createdAt: { type: string, format: date-time }
+    User:
+      type: object
+      required: [id, name, email, role, status, timeZone, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/Role' }
+        status: { $ref: '#/components/schemas/UserStatus' }
+        timeZone: { $ref: '#/components/schemas/TimeZone' }
+        lastLoginAt: { type: [string, 'null'], format: date-time }
+        createdAt: { type: string, format: date-time }
+    Session:
+      type: object
+      required: [user, tenant, permissions, csrfToken, idleExpiresAt, absoluteExpiresAt]
+      properties:
+        user: { $ref: '#/components/schemas/User' }
+        tenant: { $ref: '#/components/schemas/Tenant' }
+        permissions:
+          type: array
+          description: Actions this user may attempt (UI hint only; the server enforces).
+          items: { $ref: '#/components/schemas/Permission' }
+        csrfToken: { type: string }
+        idleExpiresAt: { type: string, format: date-time }
+        absoluteExpiresAt: { type: string, format: date-time }
+    Invitation:
+      type: object
+      required: [id, email, role, status, invitedBy, lastSentAt, expiresAt, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/AssignableRole' }
+        status: { $ref: '#/components/schemas/InvitationStatus' }
+        invitedBy:
+          type: object
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        lastSentAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+    InvitationPreview:
+      type: object
+      required: [tenantName, email, role, expiresAt]
+      properties:
+        tenantName: { type: string }
+        email: { type: string, format: email }
+        role: { $ref: '#/components/schemas/AssignableRole' }
+        expiresAt: { type: string, format: date-time }
+    AuditEvent:
+      type: object
+      required: [id, occurredAt, actorType, action, outcome]
+      properties:
+        id: { type: string, format: uuid }
+        occurredAt: { type: string, format: date-time }
+        actorType:
+          type: string
+          enum: [user, system, anonymous]
+        actor:
+          type: [object, 'null']
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        action: { $ref: '#/components/schemas/AuditAction' }
+        target:
+          type: [object, 'null']
+          properties:
+            type:
+              type: string
+              enum: [user, invitation, tenant]
+            id: { type: string, format: uuid }
+            label: { type: string }
+        outcome:
+          type: string
+          enum: [success, failure]
+        ip: { type: [string, 'null'] }
+        metadata:
+          type: object
+          additionalProperties: true

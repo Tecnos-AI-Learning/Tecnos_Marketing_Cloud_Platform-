@@ -1,166 +1,199 @@
 <!--
 Sync Impact Report
 ==================
-Version change: (unversioned template) → 1.0.0
-Bump rationale: Initial ratification; all placeholders replaced with concrete governance.
-
-Modified principles (template placeholder → new title):
-  - [PRINCIPLE_1_NAME] → I. Tenant Isolation (NON-NEGOTIABLE)
-  - [PRINCIPLE_2_NAME] → II. Consent, Privacy & Deliverability Compliance (NON-NEGOTIABLE)
-  - [PRINCIPLE_3_NAME] → III. Modular, API-First Domains
-  - [PRINCIPLE_4_NAME] → IV. Test-First & Contract Testing
-  - [PRINCIPLE_5_NAME] → V. Reliable, Idempotent Messaging at Scale
-Added principles:
-  - VI. Observability & Auditability
-  - VII. Simplicity & Incremental Delivery
-Added sections:
-  - Platform Constraints & Security Requirements (was [SECTION_2_NAME])
-  - Development Workflow & Quality Gates (was [SECTION_3_NAME])
+Version change: 1.0.0 → 1.1.0 (2026-12-21)
+Bump rationale: MINOR — materially expanded secrets-handling guidance.
+Modified principles:
+  - VI. Security by Default: credentials only via environment variables (.env locally, secret
+    manager when deployed); never hard-coded, logged or placed in specs/tests/commits.
+Modified sections:
+  - Additional Constraints: secret-manager rule split into local .env / deployed secret manager;
+    .env.example required.
+  - Development Workflow & Quality Gates: mandatory secret scanning; leaked credentials rotated.
 Removed sections: none
+Templates: ✅ no changes needed.
+
+Previous report (1.0.0)
+-----------------------
+Version change: 1.0.0 (draft of 2026-12-18) → 1.0.0 (re-baselined 2026-12-21)
+Bump rationale: The principle set was replaced and redefined, which would normally be a MAJOR
+bump (2.0.0). The project owner explicitly requested version 1.0.0; no specs, plans or code
+depend on the earlier draft yet, so this is treated as a re-ratification of the first version.
+
+Modified principles (old → new):
+  - I. Tenant Isolation (NON-NEGOTIABLE) → I. Tenant Isolation (NON-NEGOTIABLE) (redefined:
+    files, caches, jobs and log lines now explicitly in scope)
+  - II. Consent, Privacy & Deliverability Compliance → II. Consent and Compliance First
+    (adds consent audit trail; encryption moved to VI; CASL dropped from named laws)
+  - III. Modular, API-First Domains → III. API-First (UI uses the public API; contracts written
+    during planning; module boundaries moved to VIII)
+  - IV. Test-First & Contract Testing → IV. Test-First (NON-NEGOTIABLE)
+  - V. Reliable, Idempotent Messaging at Scale → V. Reliable Asynchronous Processing
+  - VI. Observability & Auditability → VII. Observability (audit log moved to VI)
+  - VII. Simplicity & Incremental Delivery → VIII. Simplicity and Incremental Delivery
+Added principles:
+  - VI. Security by Default
+  - IX. Original Product
+Added sections:
+  - Additional Constraints (replaces Platform Constraints & Security Requirements)
+Removed sections: none (Development Workflow & Quality Gates retained)
+Removed content:
+  - Working product name "Engage Cloud" and the SMS/push channel scope
+  - "Japanese from the first release" (now: text externalized so Japanese can be added later)
+  - Mandatory per-plan throughput/latency targets and distributed tracing
 
 Templates requiring updates (read at runtime, not modified by this command):
-  - .specify/templates/plan-template.md: ✅ no change needed ("Constitution Check" gate reads this file)
+  - .specify/templates/plan-template.md: ✅ no change needed ("Constitution Check" gate and
+    "Complexity Tracking" section already exist)
   - .specify/templates/spec-template.md: ✅ no change needed
   - .specify/templates/tasks-template.md: ✅ no change needed
 
 Follow-up TODOs:
-  - TODO(PRODUCT_NAME): "Engage Cloud" is a working name; confirm final product name.
+  - TODO(PRODUCT_NAME): final product name not yet chosen; it must comply with Principle IX.
 -->
 
-# Engage Cloud Constitution
+# Marketing Automation Platform Constitution
 
-Engage Cloud is an original, multi-tenant marketing automation platform providing contact
-management, audience segmentation, multi-channel messaging (email, SMS, push), customer journey
-orchestration, content management, and campaign analytics, with capabilities comparable to
-commercial marketing clouds. It MUST NOT use any third party's trademarks, logos, proprietary
-code, or copyrighted UI assets.
+This constitution governs an original, multi-tenant B2B SaaS marketing automation platform
+covering email campaigns, contact management, segmentation, journeys and analytics.
 
 ## Core Principles
 
 ### I. Tenant Isolation (NON-NEGOTIABLE)
 
-- Every persisted record (contacts, segments, journeys, sends, events, assets) MUST carry a
-  tenant identifier, and every query MUST be scoped by it at the data-access layer, not only in
-  application code paths.
-- Cross-tenant reads or writes MUST be impossible through any public or internal API; automated
-  tests MUST prove that a request authenticated for tenant A cannot see or mutate tenant B data.
-- Per-tenant quotas and rate limits MUST prevent one tenant's workload from degrading others.
+- Every piece of customer data MUST belong to exactly one tenant.
+- Every read, write, query, background job, file, cache entry and log line MUST be scoped to a
+  tenant.
+- Cross-tenant access is a critical defect and MUST be treated with the highest severity.
+- Every feature MUST include automated tests proving that one tenant cannot see or modify another
+  tenant's data.
 
-Rationale: The platform stores customer PII for many businesses; a single isolation failure is a
-data breach.
+Rationale: The platform holds many businesses' customer data; one isolation failure is a breach.
 
-### II. Consent, Privacy & Deliverability Compliance (NON-NEGOTIABLE)
+### II. Consent and Compliance First
 
-- No message MAY be sent to a contact without a recorded, channel-specific consent status that
-  permits it; suppression lists, unsubscribes, and bounces MUST be checked at send time.
-- Every commercial email MUST include a working one-click unsubscribe and sender identification;
-  unsubscribe requests MUST take effect before any subsequent send.
-- The platform MUST support data-subject requests (access, export, erasure) and data-retention
-  policies to satisfy GDPR, CAN-SPAM, CASL, and Japan's APPI.
-- PII MUST be encrypted in transit (TLS 1.2+) and at rest, and MUST NOT appear in logs, metrics
-  labels, or error messages.
+- The platform MUST NOT send a marketing message to a contact without a recorded lawful basis or
+  consent.
+- Unsubscribes and hard bounces MUST suppress future sends immediately, taking effect before the
+  next send starts.
+- Every commercial email MUST include a working unsubscribe mechanism and sender identification.
+- Every consent change MUST be recorded with its time, source and actor.
+- The design MUST support GDPR, CAN-SPAM and Japan's APPI; exporting and deleting a contact's data
+  on request MUST be possible.
 
-Rationale: Sending without consent creates legal liability and destroys sender reputation for all
-tenants sharing infrastructure.
+Rationale: Sending without consent creates legal liability and damages sender reputation for every
+tenant sharing the infrastructure.
 
-### III. Modular, API-First Domains
+### III. API-First
 
-- The platform is divided into bounded domains (Identity & Tenancy, Contacts & Data, Segmentation,
-  Content, Messaging Channels, Journey Orchestration, Analytics). Each domain owns its data and
-  MUST NOT read another domain's storage directly.
-- Every user-facing capability MUST be exposed through a versioned, documented API (OpenAPI for
-  REST, schema-registered contracts for events) before or alongside any UI for it.
-- Breaking API or event-contract changes MUST use a new version and a published deprecation
-  window; existing versions MUST keep working until that window ends.
+- Every capability MUST be available through a documented, versioned API before or at the same
+  time as the UI.
+- The UI MUST use the same public API as third-party integrations; no private UI-only endpoints.
+- API contracts MUST be written during planning, before implementation begins.
 
-Rationale: Marketers integrate the platform with CRMs, e-commerce, and data warehouses; stable
-APIs are the product as much as the UI is.
+Rationale: Customers integrate the platform with their own systems; a stable API is part of the
+product, and sharing it with the UI keeps it complete and tested.
 
-### IV. Test-First & Contract Testing
+### IV. Test-First (NON-NEGOTIABLE)
 
-- Tests MUST be written and observed failing before implementation (Red-Green-Refactor).
-- Each domain MUST have unit tests for business rules and contract tests for every API endpoint
-  and event schema it publishes or consumes.
-- Integration tests are REQUIRED for: send pipelines, consent/suppression enforcement, journey
-  state transitions, tenant isolation, and any cross-domain workflow.
-- A change MUST NOT merge with failing tests or reduced coverage of the paths listed above.
+- Tests MUST be written from the spec's acceptance criteria before implementation code, and MUST
+  be observed failing first.
+- Each feature MUST have unit tests for business rules, integration tests for API contracts and
+  data access, and tenant-isolation tests.
+- Code is not done until its tests pass in CI.
 
-Rationale: Bugs in sending or segmentation reach end customers' inboxes and cannot be recalled.
+Rationale: Mistakes in sending or segmentation reach real inboxes and cannot be recalled.
 
-### V. Reliable, Idempotent Messaging at Scale
+### V. Reliable Asynchronous Processing
 
-- Send, journey, and event-ingestion pipelines MUST be asynchronous and queue-based, with retries,
-  backoff, and dead-letter handling.
-- Every send MUST carry an idempotency key so that retries never deliver a duplicate message to
-  the same contact for the same send.
-- Journey execution MUST persist contact state durably so that a process restart resumes without
-  skipping or repeating steps.
-- Each feature plan MUST state measurable throughput and latency targets for its pipeline (for
-  example, messages per minute and p95 API latency) and how they will be verified.
+- Long-running or high-volume work (imports, sends, segment calculation, tracking ingest) MUST run
+  as background jobs, never inside a user request.
+- Jobs MUST be idempotent, retry-safe and resumable.
+- Re-running a send MUST NOT email the same contact twice.
 
-Rationale: Campaigns fan out to millions of recipients; duplicates and lost messages are visible,
-costly failures.
+Rationale: Campaigns fan out to large audiences; duplicates and lost work are visible, costly
+failures.
 
-### VI. Observability & Auditability
+### VI. Security by Default
 
-- All services MUST emit structured logs, metrics, and distributed traces carrying a correlation
-  ID and tenant ID (never PII).
-- Every send, bounce, open, click, unsubscribe, and consent change MUST be recorded as an
-  immutable event usable for analytics and audit.
-- Administrative and configuration changes (users, roles, journeys, sender domains) MUST be written
-  to a tenant-visible audit log.
+- Every action MUST be protected by least-privilege, role-based access control.
+- Passwords and secrets MUST NOT be stored or logged in plain text.
+- API keys, passwords, tokens and other credentials MUST be read only from environment variables.
+  Locally they live in `.env`, which MUST NOT be committed; deployed environments inject them from
+  a secret manager. Credentials MUST NOT be hard-coded, logged, returned in API responses, or
+  included in error messages, specs, plans, tests or commit messages.
+- All input MUST be validated at the API boundary.
+- Personal data MUST be encrypted in transit and at rest.
+- Security-relevant actions (login, role change, export, deletion) MUST be written to an audit log.
 
-Rationale: Operators need to diagnose delivery issues quickly, and tenants need proof of
-compliance.
+Rationale: The platform stores personal data on behalf of customers, who rely on it to meet their
+own legal obligations.
 
-### VII. Simplicity & Incremental Delivery
+### VII. Observability
 
-- Features MUST be delivered as independently shippable vertical slices; the first slice of any
-  domain MUST be the smallest version that delivers user value.
-- New infrastructure components, services, or dependencies MUST be justified in the plan's
-  Complexity Tracking table; the simpler alternative and why it was rejected MUST be stated.
-- YAGNI applies: no speculative abstractions, plug-in systems, or channels without a spec.
+- Every request and job MUST carry a correlation ID and a tenant ID in structured logs.
+- Key operations MUST emit metrics for counts, durations and failures.
+- Personal data (such as email addresses and names) MUST be masked in logs.
 
-Rationale: The full product surface is very large; scope discipline is the main risk control.
+Rationale: Operators must be able to diagnose a problem for one tenant without exposing personal
+data.
 
-## Platform Constraints & Security Requirements
+### VIII. Simplicity and Incremental Delivery
 
-- Authentication MUST use a standards-based protocol (OAuth 2.0 / OpenID Connect); API clients use
-  scoped tokens. Authorization MUST be role-based per tenant, with least privilege by default.
-- Secrets MUST be stored in a secret manager, never in source control or configuration files.
+- Build the simplest design that satisfies the current spec.
+- The system MUST start as a modular monolith with clear module boundaries; a module MAY be split
+  into a separate service only when a measured need is documented.
+- Each feature MUST deliver independently usable, testable value.
+- No speculative features outside the current spec.
+
+Rationale: The full product surface is large; scope discipline is the main control on risk and
+cost.
+
+### IX. Original Product
+
+- This is an original product. It MUST NOT copy third-party product names, logos, UI designs or
+  proprietary content.
+
+Rationale: Protects the product and its owners from intellectual-property claims and keeps its
+identity distinct.
+
+## Additional Constraints
+
+- Accessibility: the user interface MUST meet WCAG 2.1 AA.
+- Language: the UI is in English, and all user-facing text MUST be externalized (no hard-coded
+  strings) so that Japanese can be added later without code changes.
+- Time: all timestamps MUST be stored in UTC and displayed in the user's time zone.
+- Secrets: local development uses a git-ignored `.env`; staging and production use a secret
+  manager. Secrets MUST NOT appear in source control or committed configuration files.
+  `.env.example` MUST list every required variable with empty values.
 - Sender domains MUST be verified (SPF, DKIM, DMARC) before a tenant can send email from them.
-- User-supplied content (templates, personalization scripts) MUST be sandboxed and sanitized to
-  prevent script injection and server-side template injection.
-- Accessibility: the web application MUST meet WCAG 2.1 AA.
-- Internationalization: UI text and message content MUST support Unicode and multiple locales,
-  including Japanese, from the first release.
-- The technology stack is chosen per feature in `/speckit-plan` and MUST be consistent across
-  domains unless a deviation is justified under Principle VII.
+- User-supplied content such as email templates MUST be sanitized to prevent script and template
+  injection.
+- Per-tenant rate limits MUST prevent one tenant's workload from degrading service for others.
 
 ## Development Workflow & Quality Gates
 
 - Work proceeds through Spec Kit: `/speckit-specify` → `/speckit-clarify` (as needed) →
   `/speckit-plan` → `/speckit-tasks` → `/speckit-implement`.
-- Every plan MUST pass the Constitution Check against Principles I–VII before research and again
-  after design; violations MUST be recorded and justified or the plan revised.
-- Every change MUST be reviewed by at least one other contributor, who verifies tenant scoping,
-  consent enforcement, PII handling, and test coverage.
-- CI MUST run linting, unit, contract, and integration tests, plus dependency vulnerability
-  scanning; any high-severity finding blocks merge.
-- Database schema changes MUST be backward-compatible migrations that allow zero-downtime deploys.
+- Every plan MUST pass the Constitution Check against Principles I–IX before research and again
+  after design.
+- Every change MUST be reviewed by at least one other contributor, who checks tenant scoping,
+  consent enforcement, personal-data handling and test coverage.
+- CI MUST run linting and all required tests; a failing test blocks merge.
+- Every commit MUST pass secret scanning (Gitleaks pre-commit hook now; a CI scan once CI exists).
+  A leaked credential MUST be rotated immediately, not only removed from history.
+- Database schema changes MUST be backward-compatible migrations.
 
 ## Governance
 
-- This constitution supersedes all other practices and guidelines in this repository. Where a
-  spec, plan, or task conflicts with it, the constitution wins until it is amended.
-- Amendments require a written proposal stating the change and its rationale, review by the
-  project maintainers, and a migration plan for any affected in-flight specs or code.
-- Versioning follows semantic versioning: MAJOR for removing or redefining a principle, MINOR for
-  adding a principle or section or materially expanding guidance, PATCH for clarifications and
-  wording fixes.
-- Compliance is checked at every plan's Constitution Check gate and in every code review; any
-  justified exception MUST be documented in the plan's Complexity Tracking table.
-- Runtime development guidance for agents lives in the project's agent guidance file (for example
-  `CLAUDE.md`) and MUST NOT contradict this constitution.
+- This constitution overrides all other guidance in this repository. Where a spec, plan or task
+  conflicts with it, the constitution wins until it is amended.
+- Every plan MUST include a Constitution Check. Any violation MUST be justified in the plan's
+  Complexity Tracking section, including the simpler alternative and why it was rejected.
+- Amendments MUST include a documented reason and a semantic version bump: MAJOR for removing or
+  redefining a principle, MINOR for adding a principle or section or materially expanding
+  guidance, PATCH for clarifications and wording fixes.
+- Compliance is checked at every plan's Constitution Check and in every code review.
+- Runtime guidance for agents (for example `CLAUDE.md`) MUST NOT contradict this constitution.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-18 | **Last Amended**: 2026-12-18
+**Version**: 1.1.0 | **Ratified**: 2026-12-21 | **Last Amended**: 2026-12-21

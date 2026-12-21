@@ -1,0 +1,36 @@
+# ---------------------------------------------------------------
+# Secrets — NEVER commit these. Credentials live only in .env
+# (locally) or the secret manager (staging/production).
+# ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+
+# Keys, certificates and credential files
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+secrets/
+credentials*.json
+service-account*.json
+
+# Claude Code machine-local settings
+.claude/settings.local.json
+
+# ---------------------------------------------------------------
+# Build output, dependencies and editor noise
+# ---------------------------------------------------------------
+node_modules/
+dist/
+build/
+coverage/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
