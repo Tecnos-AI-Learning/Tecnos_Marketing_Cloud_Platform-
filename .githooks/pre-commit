@@ -1,0 +1,28 @@
+#!/bin/sh
+# Pre-commit secret check. Enable once per clone with:
+#   git config core.hooksPath .githooks
+# Fails closed: if Gitleaks is not installed, the commit is refused.
+
+# 1. Refuse any staged .env file (catches `git add -f .env`), except .env.example.
+blocked=$(git diff --cached --name-only --diff-filter=ACMR \
+  | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$')
+if [ -n "$blocked" ]; then
+  echo "pre-commit: refusing to commit environment files:" >&2
+  echo "$blocked" | sed 's/^/  /' >&2
+  echo "Unstage them with: git restore --staged <file>" >&2
+  exit 1
+fi
+
+# 2. Scan staged changes for secrets.
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: Gitleaks is not installed, so secrets cannot be checked. Commit refused." >&2
+  echo "Install it with: winget install gitleaks   (then open a new terminal)" >&2
+  exit 1
+fi
+
+if ! gitleaks git --pre-commit --staged --redact --no-banner --config .gitleaks.toml; then
+  echo "pre-commit: possible secret found in staged changes. Commit refused." >&2
+  echo "Move the value into .env, reference it via an environment variable, and rotate it" >&2
+  echo "if it was ever shared." >&2
+  exit 1
+fi
